@@ -72,9 +72,31 @@ static XftFont *open_font(Display *display, int screen,
     return XftFontOpenName(display, screen, "fixed");
 }
 
+static void alloc_xft_color(Display *display, Visual *visual, Colormap cmap,
+                             unsigned long pixel, XftColor *out) {
+    XColor xcolor;
+    xcolor.pixel = pixel;
+    XQueryColor(display, cmap, &xcolor);
+    XRenderColor render;
+    render.red = xcolor.red;
+    render.green = xcolor.green;
+    render.blue = xcolor.blue;
+    render.alpha = 0xffff;
+    if (!XftColorAllocValue(display, visual, cmap, &render, out)) {
+        memset(out, 0, sizeof(*out));
+    }
+}
+
 int runner_style_load(RunnerStyle *style, Display *display, int screen,
                       const RunnerConfig *config) {
     memset(style, 0, sizeof(*style));
+
+    style->display = display;
+    style->screen = screen;
+    style->visual = DefaultVisual(display, screen);
+    style->cmap = DefaultColormap(display, screen);
+    style->draw = NULL;
+    style->draw_drawable = None;
 
     /* The fallbacks are the launcher's own palette in pixels — the walk below
        resolves the config's names over them — so a machine that named no
@@ -106,6 +128,14 @@ int runner_style_load(RunnerStyle *style, Display *display, int screen,
     style->accent      = runner_style_colour(display, screen,
                                              config->accent, accent);
 
+    alloc_xft_color(display, style->visual, style->cmap, style->background, &style->xft_background);
+    alloc_xft_color(display, style->visual, style->cmap, style->panel, &style->xft_panel);
+    alloc_xft_color(display, style->visual, style->cmap, style->panel_edge, &style->xft_panel_edge);
+    alloc_xft_color(display, style->visual, style->cmap, style->field, &style->xft_field);
+    alloc_xft_color(display, style->visual, style->cmap, style->text, &style->xft_text);
+    alloc_xft_color(display, style->visual, style->cmap, style->text_muted, &style->xft_text_muted);
+    alloc_xft_color(display, style->visual, style->cmap, style->accent, &style->xft_accent);
+
     style->font = open_font(display, screen, config);
 
     /* A row is as tall as a line of text plus generous breathing room, so the
@@ -122,8 +152,23 @@ int runner_style_load(RunnerStyle *style, Display *display, int screen,
 }
 
 void runner_style_free(RunnerStyle *style, Display *display) {
-    if (style->font) {
-        XftFontClose(display, style->font);
+    Display *dpy = style->display ? style->display : display;
+    if (style->draw) {
+        XftDrawDestroy(style->draw);
+        style->draw = NULL;
+        style->draw_drawable = None;
+    }
+    if (dpy && style->visual) {
+        XftColorFree(dpy, style->visual, style->cmap, &style->xft_background);
+        XftColorFree(dpy, style->visual, style->cmap, &style->xft_panel);
+        XftColorFree(dpy, style->visual, style->cmap, &style->xft_panel_edge);
+        XftColorFree(dpy, style->visual, style->cmap, &style->xft_field);
+        XftColorFree(dpy, style->visual, style->cmap, &style->xft_text);
+        XftColorFree(dpy, style->visual, style->cmap, &style->xft_text_muted);
+        XftColorFree(dpy, style->visual, style->cmap, &style->xft_accent);
+    }
+    if (style->font && dpy) {
+        XftFontClose(dpy, style->font);
         style->font = NULL;
     }
 }
@@ -138,43 +183,45 @@ int runner_style_text_width(Display *display, XftFont *font, const char *text) {
     return (int)extents.xOff;
 }
 
-void runner_style_text(Display *display, int screen, Drawable target,
-                       XftFont *font, int x, int baseline, const char *text,
+void runner_style_text(RunnerStyle *style, Drawable target,
+                       int x, int baseline, const char *text,
                        unsigned long colour) {
-    if (!display || !font || !text || !*text || target == None) {
+    if (!style || !style->display || !style->font || !text || !*text || target == None) {
         return;
     }
 
-    Colormap cmap = DefaultColormap(display, screen);
-    Visual *visual = DefaultVisual(display, screen);
+    XftColor *xft_colour = NULL;
+    if (colour == style->text) xft_colour = &style->xft_text;
+    else if (colour == style->text_muted) xft_colour = &style->xft_text_muted;
+    else if (colour == style->accent) xft_colour = &style->xft_accent;
+    else if (colour == style->panel) xft_colour = &style->xft_panel;
+    else if (colour == style->panel_edge) xft_colour = &style->xft_panel_edge;
+    else if (colour == style->field) xft_colour = &style->xft_field;
+    else if (colour == style->background) xft_colour = &style->xft_background;
 
-    /* The palette is allocated as XLIB colours, because that is what a
-       Colormap knows; Xft draws through a render colour, so the pixel has to
-       be asked which red, green and blue it stands for before it can be
-       drawn. The question is asked per call and the answer not kept: the
-       colour is the caller's pixel, and a cache of them here would be a
-       second place the palette lives. */
-    XColor xcolor;
-    xcolor.pixel = colour;
-    XQueryColor(display, cmap, &xcolor);
-
-    XRenderColor render;
-    render.red = xcolor.red;
-    render.green = xcolor.green;
-    render.blue = xcolor.blue;
-    render.alpha = 0xffff;
-
-    XftColor xft_colour;
-    if (!XftColorAllocValue(display, visual, cmap, &render, &xft_colour)) {
-        return;
+    XftColor tmp;
+    int tmp_allocated = 0;
+    if (!xft_colour) {
+        alloc_xft_color(style->display, style->visual, style->cmap, colour, &tmp);
+        xft_colour = &tmp;
+        tmp_allocated = 1;
     }
 
-    XftDraw *draw = XftDrawCreate(display, target, visual, cmap);
-    if (draw) {
-        XftDrawStringUtf8(draw, &xft_colour, font, x, baseline,
+    if (!style->draw || style->draw_drawable != target) {
+        if (style->draw) {
+            XftDrawDestroy(style->draw);
+            style->draw = NULL;
+        }
+        style->draw = XftDrawCreate(style->display, target, style->visual, style->cmap);
+        style->draw_drawable = style->draw ? target : None;
+    }
+
+    if (style->draw) {
+        XftDrawStringUtf8(style->draw, xft_colour, style->font, x, baseline,
                           (const FcChar8 *)text, (int)strlen(text));
-        XftDrawDestroy(draw);
     }
 
-    XftColorFree(display, visual, cmap, &xft_colour);
+    if (tmp_allocated) {
+        XftColorFree(style->display, style->visual, style->cmap, &tmp);
+    }
 }

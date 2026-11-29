@@ -77,6 +77,30 @@ static void child_detach(Display *display) {
     }
 }
 
+/* Ensure common user bin dirs are in PATH. WM/session environments often lack
+   ~/.local/bin, which makes desktop apps installed there invisible to execvp. */
+static void ensure_user_path(void) {
+    const char *home = getenv("HOME");
+    if (!home || !*home) return;
+    const char *path = getenv("PATH");
+    if (!path) path = "/usr/local/bin:/usr/bin:/bin";
+    char localbin[1024];
+    snprintf(localbin, sizeof(localbin), "%s/.local/bin", home);
+    /* already present? */
+    size_t lb = strlen(localbin);
+    const char *p = path;
+    while (*p) {
+        const char *end = strchr(p, ':');
+        size_t len = end ? (size_t)(end - p) : strlen(p);
+        if (len == lb && strncmp(p, localbin, lb) == 0) return;
+        if (!end) break;
+        p = end + 1;
+    }
+    char buf[4096];
+    snprintf(buf, sizeof(buf), "%s:%s", localbin, path);
+    setenv("PATH", buf, 1);
+}
+
 /* Run one command, given its words, after detaching. Returns the fork's
    answer: the child's pid on success, -1 when the fork failed. */
 static pid_t launch_words(Display *display, char *const argv[]) {
@@ -99,6 +123,7 @@ static pid_t launch_words(Display *display, char *const argv[]) {
         int report = dup(STDERR_FILENO);
 
         child_detach(display);
+        ensure_user_path();
 
         execvp(argv[0], argv);
 

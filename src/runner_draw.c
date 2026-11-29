@@ -17,17 +17,17 @@
 /* Space between the input bar and the first row. */
 #define DRAW_GAP 6
 
-static int total_rows(const RunnerUi *ui) {
+static int total_rows(RunnerUi *ui) {
     return ui->matches.count + (ui->command_row >= 0 ? 1 : 0);
 }
 
-static int prompt_width(const RunnerUi *ui) {
+static int prompt_width(RunnerUi *ui) {
     return runner_style_text_width(ui->display, ui->style.font,
                                    ui->config.prompt) +
            ui->style.padding / 2;
 }
 
-static Drawable draw_target(const RunnerUi *ui) {
+static Drawable draw_target(RunnerUi *ui) {
     return ui->buffer != None ? (Drawable)ui->buffer : (Drawable)ui->window;
 }
 
@@ -43,6 +43,11 @@ static void ensure_buffer(RunnerUi *ui) {
         return;
     }
     if (ui->buffer != None) {
+        if (ui->style.draw && ui->style.draw_drawable == (Drawable)ui->buffer) {
+            XftDrawDestroy(ui->style.draw);
+            ui->style.draw = NULL;
+            ui->style.draw_drawable = None;
+        }
         XFreePixmap(ui->display, ui->buffer);
         ui->buffer = None;
     }
@@ -54,7 +59,7 @@ static void ensure_buffer(RunnerUi *ui) {
     ui->buffer_height = ui->buffer ? ui->height : 0;
 }
 
-static void fit_text(const RunnerUi *ui, const char *text, int max_width,
+static void fit_text(RunnerUi *ui, const char *text, int max_width,
                      char *out, size_t out_size) {
     if (!out || out_size == 0) {
         return;
@@ -101,7 +106,7 @@ static void fit_text(const RunnerUi *ui, const char *text, int max_width,
     snprintf(out, out_size, "%s", ellipsis);
 }
 
-static void draw_row_text(const RunnerUi *ui, Drawable target, int y, int left,
+static void draw_row_text(RunnerUi *ui, Drawable target, int y, int left,
                           const char *name, const char *comment, int chosen) {
     int baseline = y + (ui->style.row_height +
                         (ui->style.font ? ui->style.font->ascent -
@@ -134,7 +139,7 @@ static void draw_row_text(const RunnerUi *ui, Drawable target, int y, int left,
 
         fit_text(ui, name, max_name, name_buf, sizeof(name_buf));
         int name_w = runner_style_text_width(ui->display, ui->style.font, name_buf);
-        runner_style_text(ui->display, ui->screen, target, ui->style.font,
+        runner_style_text(&ui->style, target,
                           left, baseline, name_buf, ui->style.text);
 
         int comment_x = left + name_w + ui->style.padding;
@@ -142,19 +147,18 @@ static void draw_row_text(const RunnerUi *ui, Drawable target, int y, int left,
         if (room > 30) {
             fit_text(ui, comment, room, comment_buf, sizeof(comment_buf));
             if (comment_buf[0]) {
-                runner_style_text(ui->display, ui->screen, target,
-                                  ui->style.font, comment_x, baseline,
+                runner_style_text(&ui->style, target, comment_x, baseline,
                                   comment_buf, ui->style.text_muted);
             }
         }
     } else {
         fit_text(ui, name, right_limit - left, name_buf, sizeof(name_buf));
-        runner_style_text(ui->display, ui->screen, target, ui->style.font,
+        runner_style_text(&ui->style, target,
                           left, baseline, name_buf, ui->style.text);
     }
 }
 
-static void draw_query(const RunnerUi *ui, Drawable target) {
+static void draw_query(RunnerUi *ui, Drawable target) {
     int baseline = (ui->style.row_height +
                     (ui->style.font ? ui->style.font->ascent -
                                       ui->style.font->descent : 0)) / 2;
@@ -164,14 +168,14 @@ static void draw_query(const RunnerUi *ui, Drawable target) {
     int max_text_w = ui->width - text_x - ui->style.padding - 4;
     if (max_text_w < 20) max_text_w = 20;
 
-    runner_style_text(ui->display, ui->screen, target, ui->style.font,
+    runner_style_text(&ui->style, target,
                       prompt_x, baseline, ui->config.prompt,
                       ui->style.accent);
 
     if (ui->query_length == 0) {
         char ph[RUNNER_MAX_QUERY * 2];
         fit_text(ui, ui->config.placeholder, max_text_w, ph, sizeof(ph));
-        runner_style_text(ui->display, ui->screen, target, ui->style.font,
+        runner_style_text(&ui->style, target,
                           text_x, baseline, ph, ui->style.text_muted);
         return;
     }
@@ -196,7 +200,7 @@ static void draw_query(const RunnerUi *ui, Drawable target) {
         snprintf(shown, sizeof(shown), "%s", q);
     }
 
-    runner_style_text(ui->display, ui->screen, target, ui->style.font,
+    runner_style_text(&ui->style, target,
                       text_x, baseline, shown, ui->style.text);
 
     int caret_x = text_x + runner_style_text_width(ui->display, ui->style.font,
@@ -212,7 +216,7 @@ static void draw_query(const RunnerUi *ui, Drawable target) {
                    (unsigned int)caret_h);
 }
 
-static void draw_scrollbar(const RunnerUi *ui, Drawable target, int top,
+static void draw_scrollbar(RunnerUi *ui, Drawable target, int top,
                            int visible, int rows) {
     if (rows <= visible || visible <= 0) {
         return;
@@ -246,7 +250,7 @@ static void draw_scrollbar(const RunnerUi *ui, Drawable target, int top,
                    (unsigned int)thumb_h);
 }
 
-static void draw_rows(const RunnerUi *ui, Drawable target) {
+static void draw_rows(RunnerUi *ui, Drawable target) {
     int top = ui->style.row_height + DRAW_GAP;
     int visible = (ui->height - top - 2) / ui->style.row_height;
     if (visible < 1) {
@@ -258,7 +262,7 @@ static void draw_rows(const RunnerUi *ui, Drawable target) {
         int baseline = top + (ui->style.row_height +
                               (ui->style.font ? ui->style.font->ascent -
                                                 ui->style.font->descent : 0)) / 2;
-        runner_style_text(ui->display, ui->screen, target, ui->style.font,
+        runner_style_text(&ui->style, target,
                           ui->style.padding, baseline, ui->config.empty_message,
                           ui->style.text_muted);
         return;

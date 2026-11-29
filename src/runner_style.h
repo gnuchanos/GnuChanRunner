@@ -51,6 +51,22 @@ typedef struct RunnerStyle {
 
     /* The room a row's text is inset from the panel's edge. */
     int padding;
+
+    /* Cached Xft resources so drawing text doesn't do round-trips/allocations
+       per string. */
+    Display *display;
+    int screen;
+    Visual *visual;
+    Colormap cmap;
+    XftDraw *draw;
+    Drawable draw_drawable;
+    XftColor xft_background;
+    XftColor xft_panel;
+    XftColor xft_panel_edge;
+    XftColor xft_field;
+    XftColor xft_text;
+    XftColor xft_text_muted;
+    XftColor xft_accent;
 } RunnerStyle;
 
 /* Resolve one colour name to the pixel the server will draw with, or the
@@ -69,14 +85,10 @@ int runner_style_load(RunnerStyle *style, Display *display, int screen,
 
 void runner_style_free(RunnerStyle *style, Display *display);
 
-/* Write a UTF-8 string at its baseline, in colour, in a font.
- *
- * The target is a drawable rather than an XftDraw, so a caller that paints
- * into the window directly does not have to know how Xft binds a draw to a
- * surface: the draw is made for the target here and released again before
- * returning. The string is counted in characters as UTF-8, not in bytes. */
-void runner_style_text(Display *display, int screen, Drawable target,
-                       XftFont *font, int x, int baseline, const char *text,
+/* Write a UTF-8 string at its baseline, in colour. Uses cached XftDraw/XftColor
+ * for performance. */
+void runner_style_text(RunnerStyle *style, Drawable target,
+                       int x, int baseline, const char *text,
                        unsigned long colour);
 
 /* The width the text would take, so a caller can clip it to the room a row

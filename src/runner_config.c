@@ -59,14 +59,14 @@ void runner_config_defaults(RunnerConfig *config) {
     config->rows = 10;
     snprintf(config->position, sizeof(config->position), "center");
 
-    /* Refreshed dark palette with clearer contrast and a calmer accent. */
-    snprintf(config->background, sizeof(config->background), "#161821");
-    snprintf(config->panel, sizeof(config->panel), "#1f2330");
-    snprintf(config->panel_edge, sizeof(config->panel_edge), "#2b3142");
-    snprintf(config->field, sizeof(config->field), "#2a3348");
-    snprintf(config->text, sizeof(config->text), "#e6eaf2");
-    snprintf(config->text_muted, sizeof(config->text_muted), "#98a2b3");
-    snprintf(config->accent, sizeof(config->accent), "#7aa2f7");
+    /* Neutral fallback; apply_system_theme() applies GnuChanSettings ThemeColor. */
+    snprintf(config->background, sizeof(config->background), "#101010");
+    snprintf(config->panel, sizeof(config->panel), "#202020");
+    snprintf(config->panel_edge, sizeof(config->panel_edge), "#666666");
+    snprintf(config->field, sizeof(config->field), "#292929");
+    snprintf(config->text, sizeof(config->text), "#f5f5f5");
+    snprintf(config->text_muted, sizeof(config->text_muted), "#b8b8b8");
+    snprintf(config->accent, sizeof(config->accent), "#c4c4c4");
 
     /* Forgiving by default. A capital letter is not something a person
        remembers about a program's name, and a launcher that missed a program
@@ -448,13 +448,16 @@ static void apply_system_theme(RunnerConfig *config) {
         {"Red","#27181a","#3f292c","#aa666e","#4b3235","#f5eced","#c6a7ab","#ff6678"},
         {"Pink","#271a20","#3f2c35","#aa6e8a","#4b353f","#f5edf1","#c6abb7","#ff78b7"},
     };
-    char sys[1024]; const char *xdg=getenv("XDG_CONFIG_HOME"), *home=getenv("HOME");
+    char sys[1024]=""; const char *xdg=getenv("XDG_CONFIG_HOME"), *home=getenv("HOME");
     if(xdg&&*xdg) snprintf(sys,sizeof(sys),"%s/GnuChanSettings/system.conf",xdg);
     else if(home&&*home) snprintf(sys,sizeof(sys),"%s/.config/GnuChanSettings/system.conf",home);
-    else return;
-    FILE *f=fopen(sys,"r"); if(!f) return; char line[512],name[64]="Purple";
-    while(fgets(line,sizeof(line),f)){char *q=line; while(*q==' '||*q=='\t')q++; if(strncmp(q,"ThemeColor",10)!=0) continue; char *eq=strchr(q,'='); if(!eq) continue; char *v=eq+1; while(*v==' '||*v=='\t'||*v=='"'||*v=='\'')v++; size_t n=strcspn(v," \t\r\n\"'#;,"); if(n>0&&n<sizeof(name)){memcpy(name,v,n);name[n]='\0';} break;}
-    fclose(f);
+    char name[64]="Purple";
+    FILE *f = sys[0] ? fopen(sys,"r") : NULL;
+    if(f){
+        char line[512];
+        while(fgets(line,sizeof(line),f)){char *q=line; while(*q==' '||*q=='\t')q++; if(strncmp(q,"ThemeColor",10)!=0) continue; char *eq=strchr(q,'='); if(!eq) continue; char *v=eq+1; while(*v==' '||*v=='\t'||*v=='"'||*v=='\'')v++; size_t n=strcspn(v," \t\r\n\"'#;,"); if(n>0&&n<sizeof(name)){memcpy(name,v,n);name[n]='\0';} break;}
+        fclose(f);
+    }
     for(size_t i=0;i<sizeof(presets)/sizeof(presets[0]);i++){ if(strcasecmp(presets[i].name,name)!=0) continue;
         snprintf(config->background,sizeof(config->background),"%s",presets[i].bg);
         snprintf(config->panel,sizeof(config->panel),"%s",presets[i].panel);
@@ -498,11 +501,11 @@ int runner_config_load(RunnerConfig *config, const char *path) {
             return -1;
         }
         RunnerValueKind kind = statements[i].value.kind;
-        if (kind == RUNNER_VALUE_LIST || kind == RUNNER_VALUE_CALL) {
+        if (kind == RUNNER_VALUE_CALL) {
             runner_parse_free(statements, count);
             runner_config_defaults(config);
             snprintf(config->error, sizeof(config->error),
-                     "config.conf accepts scalar Key = value lines only");
+                     "config.conf accepts scalar Key = value or list assignments only");
             return -1;
         }
     }

@@ -86,6 +86,9 @@ typedef struct RunnerUi {
 
     RunnerKeyState keys_held_at_open;
     int running;
+    int win_x;
+    int win_y;
+    int placed;
 } RunnerUi;
 
 /* Open the display and make the window. Returns 0 on success, -1 when there is

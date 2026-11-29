@@ -151,19 +151,31 @@ static void work_out_geometry(RunnerUi *ui) {
         ui->height = ui->screen_height;
     }
 
-    int x = (ui->screen_width - ui->width) / 2;
+    int x;
     int y;
-
-    if (strcmp(ui->config.position, "top") == 0) {
-        y = 80;
-    } else if (strcmp(ui->config.position, "bottom") == 0) {
-        y = ui->screen_height - ui->height - 80;
-        if (y < 0) {
-            y = 0;
+    if (!ui->placed) {
+        x = (ui->screen_width - ui->width) / 2;
+        if (strcmp(ui->config.position, "top") == 0) {
+            y = 80;
+        } else if (strcmp(ui->config.position, "bottom") == 0) {
+            y = ui->screen_height - ui->height - 80;
+            if (y < 0) {
+                y = 0;
+            }
+        } else {
+            y = (ui->screen_height - ui->height) / 3;
         }
+        ui->win_x = x;
+        ui->win_y = y;
+        ui->placed = 1;
     } else {
-        y = (ui->screen_height - ui->height) / 3;
+        x = ui->win_x;
+        y = ui->win_y;
     }
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x + ui->width > ui->screen_width) x = ui->screen_width - ui->width;
+    if (y + ui->height > ui->screen_height) y = ui->screen_height - ui->height;
     if (x < 0) x = 0;
     if (y < 0) y = 0;
 
@@ -331,8 +343,10 @@ static void choose_selected(RunnerUi *ui) {
    landed on, not the one the keyboard was on. */
 static void choose_clicked_row(RunnerUi *ui, int y) {
     int top = ui->style.row_height + 6;
+    /* The small gap between the query bar and the first row is visually part of
+       the list area; treat clicks there as first row instead of dropping them. */
     if (y < top) {
-        return;         /* the click was on the query line */
+        y = top;
     }
     int row = (y - top) / ui->style.row_height;
     int index = ui->scroll + row;
