@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "gnuchan_lang.h"
 #include "runner_draw.h"
 
 /* Space between the input bar and the first row. */
@@ -252,7 +253,8 @@ static void draw_scrollbar(RunnerUi *ui, Drawable target, int top,
 
 static void draw_rows(RunnerUi *ui, Drawable target) {
     int top = ui->style.row_height + DRAW_GAP;
-    int visible = (ui->height - top - 2) / ui->style.row_height;
+    int visible = (ui->height - top - RUNNER_FOOTER_HEIGHT - 2) /
+                  ui->style.row_height;
     if (visible < 1) {
         visible = 1;
     }
@@ -308,6 +310,26 @@ static void draw_rows(RunnerUi *ui, Drawable target) {
     draw_scrollbar(ui, target, top, visible, rows);
 }
 
+static void draw_footer(RunnerUi *ui, Drawable target) {
+    int y = ui->height - RUNNER_FOOTER_HEIGHT - 1;
+    XSetForeground(ui->display, ui->gc, ui->style.panel);
+    XFillRectangle(ui->display, target, ui->gc, 1, y,
+                   (unsigned int)(ui->width - 2),
+                   (unsigned int)RUNNER_FOOTER_HEIGHT);
+    XSetForeground(ui->display, ui->gc, ui->style.panel_edge);
+    XDrawLine(ui->display, target, ui->gc, 1, y, ui->width - 2, y);
+    XSetForeground(ui->display, ui->gc, ui->style.text_muted);
+    XDrawLine(ui->display, target, ui->gc, 1, y + 1, ui->width - 2, y + 1);
+    char hint[96];
+    fit_text(ui, gnuchan_lang_t("runner_footer_hint"),
+             ui->width - 2 * ui->style.padding, hint, sizeof(hint));
+    int baseline = y + (RUNNER_FOOTER_HEIGHT +
+                        (ui->style.font ? ui->style.font->ascent -
+                                          ui->style.font->descent : 0)) / 2;
+    runner_style_text(&ui->style, target, ui->style.padding, baseline, hint,
+                      ui->style.text_muted);
+}
+
 void runner_draw(RunnerUi *ui) {
     if (!ui->display || ui->window == None || !ui->gc) {
         return;
@@ -335,9 +357,19 @@ void runner_draw(RunnerUi *ui) {
     XSetForeground(ui->display, ui->gc, ui->style.panel_edge);
     XDrawLine(ui->display, target, ui->gc, 0, ui->style.row_height,
               ui->width, ui->style.row_height);
+    XDrawRectangle(ui->display, target, ui->gc, 4, 3,
+                   (unsigned int)(ui->width - 9),
+                   (unsigned int)(ui->style.row_height - 7));
 
     draw_query(ui, target);
     draw_rows(ui, target);
+    XSetForeground(ui->display, ui->gc, ui->style.panel_edge);
+    XDrawRectangle(ui->display, target, ui->gc, 4,
+                   ui->style.row_height + 3,
+                   (unsigned int)(ui->width - 9),
+                   (unsigned int)(ui->height - ui->style.row_height -
+                                  RUNNER_FOOTER_HEIGHT - 6));
+    draw_footer(ui, target);
 
     /* Border */
     XSetForeground(ui->display, ui->gc, ui->style.panel_edge);

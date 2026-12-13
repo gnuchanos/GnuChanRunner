@@ -79,7 +79,8 @@ static void work_out_geometry(RunnerUi *ui) {
 
     int row_height = ui->style.row_height;
     int top_gap = 6;
-    int max_visible = (ui->screen_height - row_height - top_gap - 2) / row_height;
+    int max_visible = (ui->screen_height - row_height - top_gap -
+                       RUNNER_FOOTER_HEIGHT - 2) / row_height;
     if (max_visible < 1) {
         max_visible = 1;
     }
@@ -146,7 +147,8 @@ static void work_out_geometry(RunnerUi *ui) {
        room. It grows with available results up to the configured row count so
        the launcher stays stable while typing. */
     ui->height = ui->style.row_height + top_gap
-               + visible * ui->style.row_height + 2;
+               + visible * ui->style.row_height
+               + RUNNER_FOOTER_HEIGHT + 2;
     if (ui->height > ui->screen_height) {
         ui->height = ui->screen_height;
     }
@@ -239,7 +241,8 @@ static void refresh(RunnerUi *ui) {
 /* How many rows fit in the window, which is what the scroll is kept inside. */
 static int visible_rows(const RunnerUi *ui) {
     int rows = ui->config.rows;
-    int room = (ui->height - ui->style.row_height - 8) / ui->style.row_height;
+    int room = (ui->height - ui->style.row_height - 6 -
+                RUNNER_FOOTER_HEIGHT - 2) / ui->style.row_height;
     if (room < rows) {
         rows = room;
     }
@@ -343,6 +346,9 @@ static void choose_selected(RunnerUi *ui) {
    landed on, not the one the keyboard was on. */
 static void choose_clicked_row(RunnerUi *ui, int y) {
     int top = ui->style.row_height + 6;
+    if (y >= ui->height - RUNNER_FOOTER_HEIGHT) {
+        return;
+    }
     /* The small gap between the query bar and the first row is visually part of
        the list area; treat clicks there as first row instead of dropping them. */
     if (y < top) {

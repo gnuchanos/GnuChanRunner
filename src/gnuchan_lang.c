@@ -301,6 +301,9 @@ static const struct tr_entry tr_table[] = {
     TR("runner_prompt", "Run:", "Çalıştır:"),
     TR("runner_placeholder", "Type to search programs", "Programları aramak için yazın"),
     TR("runner_empty_message", "Nothing matches", "Hiçbir sonuç yok"),
+    TR("runner_footer_hint",
+       "Arrow keys: select    Enter: run    Escape: close",
+       "Ok tuşları: seç    Enter: çalıştır    Escape: kapat"),
     TR("runner_help_text",
        "Opens the program launcher: type a few letters of a program's\n"
        "name, press Enter, and it starts. Escape closes it.",

@@ -39,7 +39,7 @@
 #include "gnuchan_lang.h"
 #include <X11/Xlib.h>
 
-#define GNUCHANRUNNER_VERSION "0.1.0"
+#define GNUCHANRUNNER_VERSION "1.1"
 
 /* Print every program the scan finds, one per line, in the form
    "command  --  name". This is what --list is for: the one way to see what the

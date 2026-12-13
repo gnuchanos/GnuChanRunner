@@ -37,6 +37,7 @@
 /* The most a query may be. Far longer than any program's name, and the ceiling
    is what keeps a key held down from growing the buffer without end. */
 #define RUNNER_MAX_QUERY 256
+#define RUNNER_FOOTER_HEIGHT 26
 
 typedef struct RunnerUi {
     Display *display;
