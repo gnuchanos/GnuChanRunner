@@ -28,6 +28,7 @@
  * that starts a program the moment it is opened. The window's whole job is to
  * say what was chosen; the running of it is here.
  */
+#include "gnuchan_crash_notify.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -106,25 +107,15 @@ static int run_launcher(const char *config_path) {
         have_program = 1;
     }
 
-    /* Keep the X connection alive for launch after tearing down the UI.
-       runner_ui_close() would normally close it, so detach it from ui first. */
-    Display *display = ui.display;
-    ui.display = NULL;
-
-    /* Close the launcher window and release all grabs before starting the
-       selected program. This avoids races where the launched application maps
-       while the override-redirect runner is still on screen or where stale UI
-       state interferes with focus handoff. */
+    /* Destroy the window and release its grabs before forking. The child has
+       no X connection to inherit once the UI is closed, so launch with a NULL
+       display handle rather than detaching the live UI connection. */
     runner_ui_close(&ui);
 
     if (have_program) {
-        runner_launch_program(display, &chosen_program);
+        runner_launch_program(NULL, &chosen_program);
     } else if (chosen == 0 && command[0]) {
-        runner_launch_command(display, command);
-    }
-
-    if (display) {
-        XCloseDisplay(display);
+        runner_launch_command(NULL, command);
     }
     return 0;
 }
@@ -144,6 +135,7 @@ static void print_help(void) {
 }
 
 int main(int argc, char **argv) {
+    (void)gnuchan_crash_notify_install("GnuChanRunner");
     const char *config_path = NULL;
     int list_only = 0;
 

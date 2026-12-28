@@ -78,7 +78,7 @@ static void work_out_geometry(RunnerUi *ui) {
     }
 
     int row_height = ui->style.row_height;
-    int top_gap = 6;
+    int top_gap = RUNNER_QUERY_GAP;
     int max_visible = (ui->screen_height - row_height - top_gap -
                        RUNNER_FOOTER_HEIGHT - 2) / row_height;
     if (max_visible < 1) {
@@ -241,7 +241,7 @@ static void refresh(RunnerUi *ui) {
 /* How many rows fit in the window, which is what the scroll is kept inside. */
 static int visible_rows(const RunnerUi *ui) {
     int rows = ui->config.rows;
-    int room = (ui->height - ui->style.row_height - 6 -
+    int room = (ui->height - ui->style.row_height - RUNNER_QUERY_GAP -
                 RUNNER_FOOTER_HEIGHT - 2) / ui->style.row_height;
     if (room < rows) {
         rows = room;
@@ -315,7 +315,13 @@ static int query_backspace(RunnerUi *ui) {
     if (ui->query_length == 0) {
         return 0;
     }
+    /* Delete one UTF-8 code point, so a Turkish or other multibyte character
+       never leaves an invalid trailing byte in the search string. */
     ui->query_length--;
+    while (ui->query_length > 0 &&
+           ((unsigned char)ui->query[ui->query_length] & 0xC0) == 0x80) {
+        ui->query_length--;
+    }
     ui->query[ui->query_length] = '\0';
     return 1;
 }
@@ -345,7 +351,7 @@ static void choose_selected(RunnerUi *ui) {
 /* Choose the nth row of the visible window, for a click: the row a click
    landed on, not the one the keyboard was on. */
 static void choose_clicked_row(RunnerUi *ui, int y) {
-    int top = ui->style.row_height + 6;
+    int top = ui->style.row_height + RUNNER_QUERY_GAP;
     if (y >= ui->height - RUNNER_FOOTER_HEIGHT) {
         return;
     }
@@ -489,12 +495,6 @@ static int key_release_is_repeat(Display *display, XKeyEvent *release) {
  * states while the map/focus settles or a previous instance has just released.
  */
 static int grab_input(RunnerUi *ui) {
-    /* A previous GnuChanRunner process that crashed may have left grabs active.
-       Clearing them first avoids a whole retry window spent on AlreadyGrabbed. */
-    XUngrabKeyboard(ui->display, CurrentTime);
-    XUngrabPointer(ui->display, CurrentTime);
-    XSync(ui->display, False);
-
     begin_checked_x_request(ui->display);
     int focus_request = XSetInputFocus(ui->display, ui->window,
                                        RevertToPointerRoot, CurrentTime);
@@ -794,6 +794,9 @@ int runner_ui_run(RunnerUi *ui) {
 void runner_ui_close(RunnerUi *ui) {
     if (ui->display) {
         ungrab_input(ui);
+        /* XftDraw may still target the backing pixmap, so release it before
+           freeing that drawable. */
+        runner_style_free(&ui->style, ui->display);
         if (ui->buffer != None) {
             XFreePixmap(ui->display, ui->buffer);
             ui->buffer = None;
@@ -806,7 +809,6 @@ void runner_ui_close(RunnerUi *ui) {
             XDestroyWindow(ui->display, ui->window);
             ui->window = None;
         }
-        runner_style_free(&ui->style, ui->display);
         if (runner_x_error_handler_installed) {
             XSync(ui->display, False);
             XSetErrorHandler(runner_previous_x_error_handler);

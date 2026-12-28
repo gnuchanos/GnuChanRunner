@@ -238,8 +238,11 @@ static void command_program_name(const RunnerProgram *program, char *out,
 
 void runner_match_query(RunnerMatches *matches, const RunnerProgramList *list,
                         const RunnerConfig *config, const char *query) {
+    if (!matches) {
+        return;
+    }
     matches->count = 0;
-    if (!matches || !list || !config) {
+    if (!list || !config) {
         return;
     }
     if (!query) {

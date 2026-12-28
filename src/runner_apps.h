@@ -18,9 +18,9 @@
 #include "runner_config.h"
 
 /* How many words one program's command may hold: the program, its arguments,
-   and the argv[0] slot the exec call needs at the end. A longer command is
-   truncated rather than refused — a program with a very long command line is
-   still a program. */
+   and the argv[0] slot the exec call needs at the end. Commands that exceed
+   this bound are refused so the launcher never executes a silently truncated
+   command. */
 #define RUNNER_MAX_COMMAND_WORDS 32
 
 typedef struct RunnerProgram {

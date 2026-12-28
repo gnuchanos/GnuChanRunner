@@ -15,9 +15,6 @@
 #include "gnuchan_lang.h"
 #include "runner_draw.h"
 
-/* Space between the input bar and the first row. */
-#define DRAW_GAP 6
-
 static int total_rows(RunnerUi *ui) {
     return ui->matches.count + (ui->command_row >= 0 ? 1 : 0);
 }
@@ -252,7 +249,7 @@ static void draw_scrollbar(RunnerUi *ui, Drawable target, int top,
 }
 
 static void draw_rows(RunnerUi *ui, Drawable target) {
-    int top = ui->style.row_height + DRAW_GAP;
+    int top = ui->style.row_height + RUNNER_QUERY_GAP;
     int visible = (ui->height - top - RUNNER_FOOTER_HEIGHT - 2) /
                   ui->style.row_height;
     if (visible < 1) {

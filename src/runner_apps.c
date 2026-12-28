@@ -108,13 +108,20 @@ int runner_apps_add(RunnerProgramList *list, const char *name,
  * wrote, and expanding something the writer did not write would be inventing a
  * command they did not ask for. */
 int runner_apps_split_command(RunnerProgram *program, const char *command) {
+    if (!program) {
+        return -1;
+    }
     program->count = 0;
     if (!command) {
         return -1;
     }
 
     const char *cursor = command;
-    while (*cursor && program->count < RUNNER_MAX_COMMAND_WORDS - 1) {
+    while (*cursor) {
+        if (program->count >= RUNNER_MAX_COMMAND_WORDS - 1) {
+            program->count = 0;
+            return -1;
+        }
         while (*cursor == ' ' || *cursor == '\t') {
             cursor++;
         }
@@ -124,6 +131,7 @@ int runner_apps_split_command(RunnerProgram *program, const char *command) {
 
         char *word = program->command[program->count];
         int written = 0;
+        int word_started = 0;
         char quote = '\0';
 
         while (*cursor) {
@@ -136,6 +144,7 @@ int runner_apps_split_command(RunnerProgram *program, const char *command) {
                 c = *cursor;
             } else if (quote == '\0' && (c == '"' || c == '\'')) {
                 quote = c;
+                word_started = 1;
                 cursor++;
                 continue;
             } else if (c == quote) {
@@ -143,14 +152,21 @@ int runner_apps_split_command(RunnerProgram *program, const char *command) {
                 cursor++;
                 continue;
             }
-            if (written < RUNNER_TEXT_LENGTH - 1) {
-                word[written++] = c;
+            if (written >= RUNNER_TEXT_LENGTH - 1) {
+                program->count = 0;
+                return -1;
             }
+            word[written++] = c;
+            word_started = 1;
             cursor++;
+        }
+        if (quote != '\0') {
+            program->count = 0;
+            return -1;
         }
         word[written] = '\0';
 
-        if (written > 0) {
+        if (word_started) {
             program->count++;
         }
     }
@@ -196,7 +212,11 @@ static void scan_directory(RunnerProgramList *list, const char *path,
         }
 
         char full[RUNNER_TEXT_LENGTH * 2];
-        snprintf(full, sizeof(full), "%s/%s", path, entry->d_name);
+        int path_length = snprintf(full, sizeof(full), "%s/%s", path,
+                                   entry->d_name);
+        if (path_length < 0 || (size_t)path_length >= sizeof(full)) {
+            continue;
+        }
 
         RunnerProgram program;
         if (runner_desktop_read(full, &program, config->show_no_display,
@@ -253,13 +273,18 @@ int runner_apps_load(RunnerProgramList *list, const RunnerConfig *config) {
     const char *data_home = getenv("XDG_DATA_HOME");
     const char *home = getenv("HOME");
     char user_dir[RUNNER_TEXT_LENGTH * 2];
-    if (data_home && data_home[0]) {
-        snprintf(user_dir, sizeof(user_dir), "%s/applications", data_home);
-        scan_directory(list, user_dir, config);
-    } else if (home && home[0]) {
-        snprintf(user_dir, sizeof(user_dir),
-                 "%s/.local/share/applications", home);
-        scan_directory(list, user_dir, config);
+    if (data_home && data_home[0] == '/') {
+        int length = snprintf(user_dir, sizeof(user_dir),
+                              "%s/applications", data_home);
+        if (length >= 0 && (size_t)length < sizeof(user_dir)) {
+            scan_directory(list, user_dir, config);
+        }
+    } else if (home && home[0] == '/') {
+        int length = snprintf(user_dir, sizeof(user_dir),
+                              "%s/.local/share/applications", home);
+        if (length >= 0 && (size_t)length < sizeof(user_dir)) {
+            scan_directory(list, user_dir, config);
+        }
     }
 
     /* XDG_DATA_DIRS is the session's full list of system data roots. Include

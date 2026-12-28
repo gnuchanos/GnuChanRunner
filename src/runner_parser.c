@@ -26,11 +26,15 @@
  * keeping the two apart is what lets this file be read on its own.
  */
 #include <ctype.h>
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "runner_parser.h"
+
+#define RUNNER_MAX_PARSE_DEPTH 64
 
 /* The reason the last read refused, kept here because the statements it was
    read into may be freed before anyone asks. One buffer, because only the
@@ -154,7 +158,9 @@ static void reader_read_string(Reader *reader, Token *token) {
             case '\'': c = '\''; break;
             case '"':  c = '"';  break;
             default:
-                if (written < RUNNER_TEXT_LENGTH - 1) {
+                if (written >= RUNNER_TEXT_LENGTH - 2) {
+                    reader_fail(reader, "a string is too long");
+                } else {
                     token->text[written++] = '\\';
                 }
                 c = next;
@@ -163,6 +169,8 @@ static void reader_read_string(Reader *reader, Token *token) {
         }
         if (written < RUNNER_TEXT_LENGTH - 1) {
             token->text[written++] = c;
+        } else {
+            reader_fail(reader, "a string is too long");
         }
     }
 
@@ -192,6 +200,8 @@ static void reader_read_ident(Reader *reader, Token *token) {
     while (is_ident_char(*reader->cursor)) {
         if (written < RUNNER_TEXT_LENGTH - 1) {
             token->text[written++] = *reader->cursor;
+        } else {
+            reader_fail(reader, "a name is too long");
         }
         reader->cursor++;
     }
@@ -199,21 +209,41 @@ static void reader_read_ident(Reader *reader, Token *token) {
     token->kind = TOK_IDENT;
 }
 
-/* Read a number. Only whole numbers and a fractional part are accepted; a
-   script describing a launcher has no use for an exponent, and accepting one
-   would mean a float parser here for nothing. */
+/* Read a whole number. Launcher settings are integer pixel sizes/counts, so
+   fractions and exponents are rejected rather than truncated. */
 static void reader_read_number(Reader *reader, Token *token) {
     int written = 0;
+    int has_decimal_point = 0;
     while (isdigit((unsigned char)*reader->cursor) ||
            *reader->cursor == '.') {
+        if (*reader->cursor == '.') {
+            if (has_decimal_point) {
+                reader_fail(reader, "a number has more than one decimal point");
+            }
+            has_decimal_point = 1;
+        }
         if (written < RUNNER_TEXT_LENGTH - 1) {
             token->text[written++] = *reader->cursor;
+        } else {
+            reader_fail(reader, "a number is too long");
         }
         reader->cursor++;
     }
     token->text[written] = '\0';
+    if (has_decimal_point) {
+        reader_fail(reader, "only whole numbers are supported");
+        return;
+    }
+    errno = 0;
+    char *end = NULL;
+    long value = strtol(token->text, &end, 10);
+    if (errno == ERANGE || end == token->text || *end != '\0' ||
+        value < INT_MIN || value > INT_MAX) {
+        reader_fail(reader, "a number is outside the supported range");
+        return;
+    }
     token->kind = TOK_NUMBER;
-    token->number = atoi(token->text);
+    token->number = (int)value;
 }
 
 static void reader_next(Reader *reader) {
@@ -247,9 +277,17 @@ static void reader_next(Reader *reader) {
 
     reader->cursor++;
     switch (c) {
-    case '(': reader->depth++; reader->token.kind = TOK_LPAREN;   return;
-    case ')': reader->depth--; reader->token.kind = TOK_RPAREN;   return;
-    case '[': reader->depth++; reader->token.kind = TOK_LBRACKET; return;
+    case '(':
+        if (++reader->depth > RUNNER_MAX_PARSE_DEPTH)
+            reader_fail(reader, "nested values are too deep");
+        reader->token.kind = TOK_LPAREN;
+        return;
+    case ')': reader->depth--; reader->token.kind = TOK_RPAREN; return;
+    case '[':
+        if (++reader->depth > RUNNER_MAX_PARSE_DEPTH)
+            reader_fail(reader, "nested values are too deep");
+        reader->token.kind = TOK_LBRACKET;
+        return;
     case ']': reader->depth--; reader->token.kind = TOK_RBRACKET; return;
     case ',': reader->token.kind = TOK_COMMA;  return;
     case '=': reader->token.kind = TOK_EQUALS; return;
@@ -368,9 +406,12 @@ static void reader_read_qualified(Reader *reader, char *out,
         unsigned int used = (unsigned int)strlen(out);
         /* Room for the dot and at least one character of the name: what is
            left is handed to snprintf, which truncates rather than overruns. */
-        if (used + 2u < size) {
-            snprintf(out + used, size - used, ".%s", reader->token.text);
+        if (used + 2u >= size ||
+            strlen(reader->token.text) > size - used - 2u) {
+            reader_fail(reader, "a qualified name is too long");
+            return;
         }
+        snprintf(out + used, size - used, ".%s", reader->token.text);
         reader_next(reader);
     }
 }
@@ -451,29 +492,18 @@ static void parse_arguments(Reader *reader, RunnerStatement *call) {
            tells "the first thing passed" from "the thing called Name". */
         if (reader->token.kind == TOK_IDENT) {
             Token save = reader->token;
+            const char *value_start = reader->cursor - strlen(save.text);
             reader_next(reader);
             if (reader->token.kind == TOK_EQUALS) {
                 snprintf(argument->name, sizeof(argument->name), "%s",
                          save.text);
                 reader_next(reader);
             } else {
-                /* Not named after all: the word that was consumed to look
-                   ahead is the value, and it is written in here rather than
-                   re-read, because the reader has already moved past it. */
+                /* Rewind the single identifier so parse_value can also read
+                   qualified names and calls such as helper.make_value(). */
                 argument->name[0] = '\0';
-                memset(&argument->value, 0, sizeof(argument->value));
-                if (strcmp(save.text, "True") == 0) {
-                    argument->value.kind = RUNNER_VALUE_BOOL;
-                    argument->value.boolean = 1;
-                } else if (strcmp(save.text, "False") == 0) {
-                    argument->value.kind = RUNNER_VALUE_BOOL;
-                    argument->value.boolean = 0;
-                } else {
-                    argument->value.kind = RUNNER_VALUE_NAME;
-                    snprintf(argument->value.text,
-                             sizeof(argument->value.text), "%s", save.text);
-                }
-                have_value = 1;
+                reader->cursor = value_start;
+                reader->token = save;
             }
         } else {
             argument->name[0] = '\0';
@@ -550,6 +580,10 @@ static void parse_statement(Reader *reader, RunnerStatement *statement) {
 /* --- the public entry points ---------------------------------------------- */
 
 int runner_parse_file(const char *path, RunnerStatement **out, int *out_count) {
+    if (!path || !out || !out_count) {
+        set_error("invalid settings parser arguments");
+        return -1;
+    }
     *out = NULL;
     *out_count = 0;
 
@@ -580,8 +614,16 @@ int runner_parse_file(const char *path, RunnerStatement **out, int *out_count) {
         return -1;
     }
     size_t got = fread(text, 1, (size_t)size, file);
+    int read_failed = ferror(file) || got != (size_t)size;
+    if (fclose(file) != 0) {
+        read_failed = 1;
+    }
+    if (read_failed) {
+        free(text);
+        set_error("the settings file could not be read completely");
+        return -1;
+    }
     text[got] = '\0';
-    fclose(file);
 
     RunnerStatement *statements = calloc(RUNNER_MAX_STATEMENTS,
                                          sizeof(RunnerStatement));
@@ -612,11 +654,11 @@ int runner_parse_file(const char *path, RunnerStatement **out, int *out_count) {
             reader_fail(&reader, "the file holds too many statements");
             break;
         }
-        parse_statement(&reader, &statements[count]);
+        int statement_index = count++;
+        parse_statement(&reader, &statements[statement_index]);
         if (reader.failed) {
             break;
         }
-        count++;
     }
 
     if (reader.failed) {
@@ -648,6 +690,9 @@ void runner_parse_free(RunnerStatement *statements, int count) {
 
 const RunnerValue *runner_argument(const RunnerStatement *statement,
                                    const char *name) {
+    if (!statement || !name) {
+        return NULL;
+    }
     for (int i = 0; i < statement->arg_count; i++) {
         if (strcmp(statement->args[i].name, name) == 0) {
             return &statement->args[i].value;
@@ -657,6 +702,9 @@ const RunnerValue *runner_argument(const RunnerStatement *statement,
 }
 
 const RunnerValue *runner_argument_first(const RunnerStatement *statement) {
+    if (!statement) {
+        return NULL;
+    }
     for (int i = 0; i < statement->arg_count; i++) {
         if (statement->args[i].name[0] == '\0') {
             return &statement->args[i].value;
@@ -667,6 +715,9 @@ const RunnerValue *runner_argument_first(const RunnerStatement *statement) {
 
 void runner_value_text(const RunnerValue *value, char *out,
                        unsigned int size) {
+    if (!out || size == 0) {
+        return;
+    }
     out[0] = '\0';
     if (!value) {
         return;
@@ -697,7 +748,14 @@ int runner_value_number(const RunnerValue *value, int fallback) {
         return value->number;
     }
     if (value->kind == RUNNER_VALUE_STRING) {
-        return atoi(value->text);
+        errno = 0;
+        char *end = NULL;
+        long number = strtol(value->text, &end, 10);
+        if (errno == ERANGE || end == value->text || *end != '\0' ||
+            number < INT_MIN || number > INT_MAX) {
+            return fallback;
+        }
+        return (int)number;
     }
     return fallback;
 }

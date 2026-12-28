@@ -38,6 +38,7 @@
    is what keeps a key held down from growing the buffer without end. */
 #define RUNNER_MAX_QUERY 256
 #define RUNNER_FOOTER_HEIGHT 26
+#define RUNNER_QUERY_GAP 8
 
 typedef struct RunnerUi {
     Display *display;

@@ -401,36 +401,41 @@ static void apply_call(RunnerConfig *config,
 /* --- the public entry points ---------------------------------------------- */
 
 char *runner_config_path(char *buffer, unsigned int size) {
+    if (!buffer || size == 0) {
+        return NULL;
+    }
     const char *xdg = getenv("XDG_CONFIG_HOME");
-    if (xdg && xdg[0]) {
-        snprintf(buffer, size, "%s/GnuChanRunner/config.conf", xdg);
-        if (access(buffer, R_OK) == 0) {
-            return buffer;
-        }
-        snprintf(buffer, size, "%s/GnuChanRunner/config.py", xdg);
-        if (access(buffer, R_OK) == 0) {
-            return buffer;
-        }
-        snprintf(buffer, size, "%s/GnuChanRunner/config.conf", xdg);
+    const char *home = getenv("HOME");
+    const char *base = xdg && xdg[0] == '/' ? xdg : NULL;
+    int length;
+    if (base) {
+        length = snprintf(buffer, size, "%s/GnuChanRunner/config.conf", base);
+        if (length < 0 || (unsigned int)length >= size) goto path_too_long;
+        if (access(buffer, R_OK) == 0) return buffer;
+        length = snprintf(buffer, size, "%s/GnuChanRunner/config.py", base);
+        if (length < 0 || (unsigned int)length >= size) goto path_too_long;
+        if (access(buffer, R_OK) == 0) return buffer;
         return buffer;
     }
-    const char *home = getenv("HOME");
-    if (home && home[0]) {
-        snprintf(buffer, size, "%s/.config/GnuChanRunner/config.conf", home);
-        if (access(buffer, R_OK) == 0) {
-            return buffer;
-        }
-        snprintf(buffer, size, "%s/.config/GnuChanRunner/config.py", home);
-        if (access(buffer, R_OK) == 0) {
-            return buffer;
-        }
-        snprintf(buffer, size, "%s/.config/GnuChanRunner/config.conf", home);
+    if (home && home[0] == '/') {
+        length = snprintf(buffer, size,
+                          "%s/.config/GnuChanRunner/config.conf", home);
+        if (length < 0 || (unsigned int)length >= size) goto path_too_long;
+        if (access(buffer, R_OK) == 0) return buffer;
+        length = snprintf(buffer, size,
+                          "%s/.config/GnuChanRunner/config.py", home);
+        if (length < 0 || (unsigned int)length >= size) goto path_too_long;
+        if (access(buffer, R_OK) == 0) return buffer;
         return buffer;
     }
     /* No home and no XDG directory: there is nowhere to look, and the caller
        reads that as "no script" rather than as an error. */
-    snprintf(buffer, size, "%s", "");
+    buffer[0] = '\0';
     return buffer;
+
+path_too_long:
+    buffer[0] = '\0';
+    return NULL;
 }
 
 
@@ -469,11 +474,13 @@ static void apply_system_theme(RunnerConfig *config) {
         return; }
 }
 int runner_config_load(RunnerConfig *config, const char *path) {
-    /* The defaults are laid down first, and the walk only ever changes what
-       the file names. That is what makes a settings file able to name one
-       colour and get the rest of the desktop it expects: the file says what
-       is different, not what everything is. */
+    if (!config) {
+        return -1;
+    }
+    /* System theme supplies the palette defaults first. Explicit values in
+       this launcher's own config are applied afterwards and therefore win. */
     runner_config_defaults(config);
+    apply_system_theme(config);
 
     if (!path || !path[0]) {
         snprintf(config->error, sizeof(config->error),
@@ -535,6 +542,5 @@ int runner_config_load(RunnerConfig *config, const char *path) {
         snprintf(config->font_family, sizeof(config->font_family), "monospace");
     }
 
-    apply_system_theme(config);
     return 0;
 }

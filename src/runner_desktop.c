@@ -116,6 +116,15 @@ static int value_is_true(const char *value) {
     return strcasecmp(value, "true") == 0 || strcmp(value, "1") == 0;
 }
 
+static int copy_field(char *out, size_t size, const char *value) {
+    size_t length = strlen(value);
+    if (length >= size) {
+        return 0;
+    }
+    memcpy(out, value, length + 1);
+    return 1;
+}
+
 /* Take the field codes out of an Exec line.
  *
  * The codes are a '%' and one letter, and there is one that is not a field
@@ -193,6 +202,7 @@ int runner_desktop_read(const char *path, RunnerProgram *program,
     int no_display = 0;
     int hidden = 0;
     int in_terminal = 0;
+    int critical_field_overflow = 0;
 
     name[0] = '\0';
     generic[0] = '\0';
@@ -235,7 +245,7 @@ int runner_desktop_read(const char *path, RunnerProgram *program,
         /* The last key wins, which is what the specification says and what a
            file that means to override its own name relies on. */
         if (strcmp(key, "Name") == 0) {
-            snprintf(name, sizeof(name), "%s", value);
+            critical_field_overflow |= !copy_field(name, sizeof(name), value);
         } else if (strcmp(key, "GenericName") == 0) {
             /* A program's generic name is another word for it — nemo says
                "File Manager" — and a person typing one of those words means
@@ -254,9 +264,9 @@ int runner_desktop_read(const char *path, RunnerProgram *program,
         } else if (strcmp(key, "Comment") == 0) {
             snprintf(comment, sizeof(comment), "%s", value);
         } else if (strcmp(key, "Exec") == 0) {
-            snprintf(exec, sizeof(exec), "%s", value);
+            critical_field_overflow |= !copy_field(exec, sizeof(exec), value);
         } else if (strcmp(key, "Type") == 0) {
-            snprintf(type, sizeof(type), "%s", value);
+            critical_field_overflow |= !copy_field(type, sizeof(type), value);
         } else if (strcmp(key, "Terminal") == 0) {
             in_terminal = value_is_true(value);
         } else if (strcmp(key, "NoDisplay") == 0) {
@@ -272,7 +282,7 @@ int runner_desktop_read(const char *path, RunnerProgram *program,
        missing any of the three describes no program, whatever else it holds,
        and the many files in the directory that are not programs are all
        turned down here rather than one key at a time. */
-    if (strcmp(type, "Application") != 0) {
+    if (critical_field_overflow || strcmp(type, "Application") != 0) {
         return -1;
     }
     if (name[0] == '\0' || exec[0] == '\0') {

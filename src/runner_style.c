@@ -142,10 +142,10 @@ int runner_style_load(RunnerStyle *style, Display *display, int screen,
        list feels lighter and easier to scan. Measured from the font rather than
        fixed, because larger fonts must grow rows with them. */
     int line = style->font ? (style->font->ascent + style->font->descent) : 16;
-    style->padding = 14;
-    style->row_height = line + 18;
-    if (style->row_height < 30) {
-        style->row_height = 30;
+    style->padding = 16;
+    style->row_height = line + 16;
+    if (style->row_height < 32) {
+        style->row_height = 32;
     }
 
     return 0;
